@@ -218,7 +218,7 @@ describe("OpenCode 2 event scoping", () => {
 })
 
 describe("OpenCode 2 session classification", () => {
-  test("a subagent's session gets no peer card and its prompts are labeled; a failed lookup waits for a retry", async () => {
+  test("a subagent's session gets no peer card, saves nothing, and has Honcho tools disabled; a failed lookup waits for a retry", async () => {
     const home = await mkdtemp(path.join(os.tmpdir(), "honcho-v2-"))
     const configPath = path.join(home, "config.json")
     await writeFile(configPath, JSON.stringify({ hosts: { opencode: { apiKey: "test-key", peerName: "wire" } } }))
@@ -243,7 +243,7 @@ describe("OpenCode 2 session classification", () => {
     }
     console.error = () => {}
     try {
-      const { ctx, hooks, find, sessionInfo } = fakeContext()
+      const { ctx, hooks, find, sessionInfo, tools } = fakeContext()
       ctx.options = { configPath }
       const cleanup = await (await import("../dist/server.js")).default.setup(ctx)
       const context = find(hooks.session, "context")
@@ -251,13 +251,15 @@ describe("OpenCode 2 session classification", () => {
       const request = (sessionID) => ({ sessionID, agent: "build", model: { providerID: "anthropic", id: "claude" }, system: [], messages: [], options: {}, tools: {} })
       const typed = (sessionID, text) => ({ sessionID, prompt: { text }, metadata: undefined })
 
-      // A subagent's session: no peer card, and its prompts are saved labeled.
+      // A subagent's session: no peer card, no messages saved, and Honcho tools refuse to run.
       sessionInfo.set("ses_child", { location: { directory: ctx.location.directory }, parentID: "ses_parent" })
       const child = request("ses_child")
       await context(child)
       expect(child.system).toEqual([])
       await prompt(typed("ses_child", "Search the repo for TODOs and report back."))
       await prompt(typed("ses_child", "Also check the tests."))
+      const statusTool = tools.find((tool) => tool.name === "honcho_status")
+      expect((await statusTool.execute({}, { sessionID: "ses_child" })).content).toBe("Honcho memory is disabled in subagent sessions.")
 
       // A failed lookup: nothing injected or saved, and the next hook asks again.
       sessionInfo.set("ses_flaky", new Error("server busy"))
@@ -274,18 +276,8 @@ describe("OpenCode 2 session classification", () => {
 
       await cleanup()
       const messages = requests.filter((r) => r.pathname.endsWith("/messages")).flatMap((r) => r.body.messages)
-      expect(messages.map((m) => m.content)).toEqual([
-        "Search the repo for TODOs and report back.",
-        "Also check the tests.",
-        "Now it is a top-level session.",
-      ])
-      expect(messages.map((m) => m.metadata)).toMatchObject([
-        { subagent: true, parent_session_id: "ses_parent", handoff: true },
-        { subagent: true, parent_session_id: "ses_parent" },
-        { source: "opencode" },
-      ])
-      expect(messages[1].metadata.handoff).toBeUndefined()
-      expect(messages[2].metadata.subagent).toBeUndefined()
+      expect(messages.map((m) => m.content)).toEqual(["Now it is a top-level session."])
+      expect(messages.map((m) => m.metadata)).toMatchObject([{ source: "opencode" }])
     } finally {
       globalThis.fetch = realFetch
       console.error = realError

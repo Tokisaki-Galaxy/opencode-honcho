@@ -148,7 +148,7 @@ test("a key that can't add scopes still imports every session, and stops sending
   expect(calls.length).toBe(3)
 })
 
-test("a subagent's session imports with its prompts labeled, and handoff on the first", async () => {
+test("a subagent's session is never imported", async () => {
   const at = Date.now()
   const client = {
     session: {
@@ -157,18 +157,15 @@ test("a subagent's session imports with its prompts labeled, and handoff on the 
         cursor: {},
       }),
     },
-    message: { list: async () => ({ data: [user("u1", "find the bug", at), reply("a1", "found it", at + 1), user("u2", "now fix it", at + 2)], cursor: {} }) },
+    message: { list: async () => ({ data: [user("u1", "find the bug", at), reply("a1", "found it", at + 1)], cursor: {} }) },
   }
   const honcho = fakeHoncho()
   const result = await run(honcho, client, await statePath())
 
   expect(result.errors).toEqual([])
-  const saved = honcho.store.get("child")
-  expect(saved.map((m) => [m.content, m.metadata.subagent, m.metadata.parent_session_id, m.metadata.handoff])).toEqual([
-    ["find the bug", true, "parent", true],
-    ["found it", undefined, undefined, undefined],
-    ["now fix it", true, "parent", undefined],
-  ])
+  expect(result.uploadedSessions).toBe(0)
+  expect(result.uploadedMessages).toBe(0)
+  expect(honcho.store.get("child")).toBeUndefined()
 })
 
 test("a project's shared session imports every transcript, though other tools' messages there carry no OpenCode id", async () => {

@@ -309,8 +309,6 @@ export type PlanImportOptions = {
   route?: ImportRoute
   statePath?: string
   days?: number
-  /** Defaults to true: subagent sessions are imported, their prompts labeled as live capture does. */
-  includeSubagents?: boolean
   /** Import sessions the state file marks as already imported, and sessions whose Honcho messages
    *  carry no message id (older versions). Messages Honcho has by id are still never sent twice. */
   force?: boolean
@@ -325,10 +323,12 @@ export const planOpenCodeImport = async (options: PlanImportOptions): Promise<Im
   if (!source) throw new Error("OpenCode import needs a transcript source")
 
   const state = await loadImportState(statePath)
-  const rows = await source.listSessions(days, options.includeSubagents !== false)
+  const rows = await source.listSessions(days, false)
   const sessions: PlannedImportSession[] = []
 
   for (const row of rows) {
+    // Even if a source ignores the roots-only filter, a subagent session is never imported.
+    if (row.parentID) continue
     const routed = options.route ? await options.route(row.directory) : undefined
     const target = routed && routed !== "off" ? routed : undefined
     const workspaceId = target?.workspaceId ?? options.workspaceId
